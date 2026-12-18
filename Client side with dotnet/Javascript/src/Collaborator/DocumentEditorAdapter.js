@@ -117,9 +117,13 @@ DocxEditorCollaborativeEditingAdapter.prototype.loadFromServer =
                 adapter.container.documentEditor.open(
                     sfdt
                 );
+                opened();
             }
 
             continueLoad();
+            // Wait until the module exists and the document is open,
+            // so the caller's join and catch-up never run early.
+            return openedPromise.then(function () {
             return {
                 fileName: adapter.currentFileName,
                 sfdt: sfdt,
@@ -129,6 +133,7 @@ DocxEditorCollaborativeEditingAdapter.prototype.loadFromServer =
                 // consumed by the page to set read-only mode.
                 canWrite: data.canWrite !== false
             };
+            });
         });
     };
 
