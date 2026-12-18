@@ -75,7 +75,7 @@ container.contentChange = (args) => {
         adapter.currentUser = currentUser;
     }
     await client.joinRoomAsync(roomName);
-    adapter.catchUpOnJoin();
+    // No catch-up here: ImportFile already replays every pending action into the SFDT.
     titleBar.updateDocumentTitle();
     console.log("Loaded document from room:", roomName);
 })().catch((error) => console.error('Document loading failed:', error));
