@@ -14,14 +14,14 @@ DocxEditorCollaborativeEditingAdapter.prototype.loadFromServer =
 
         return fetch(
             adapter.serviceUrl +
-            'api/DocxEditorCollaborativeEditing/ImportFile',
+            'api/CollaborativeEditing/ImportFile',
             {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
-                    fileName: adapter.currentFileName || 'Document.docx',
+                    fileName: adapter.currentFileName || 'Giant Panda.docx',
                     roomName: roomName,
                     wopiSrc: wopiSrc,
                     accessToken: accessToken
@@ -44,7 +44,7 @@ DocxEditorCollaborativeEditingAdapter.prototype.loadFromServer =
             }
 
             adapter.currentFileName =
-                data.fileName || 'Document.docx';
+                data.fileName || adapter.currentFileName || 'Giant Panda.docx';
 
             var fileNameElement =
                 document.getElementById(
@@ -106,7 +106,7 @@ DocxEditorCollaborativeEditingAdapter.prototype.loadFromServer =
                     roomName,
                     data.version,
                     adapter.serviceUrl +
-                    'api/DocxEditorCollaborativeEditing/'
+                    'api/CollaborativeEditing/'
                 );
 
                 adapter.container.documentEditor.open(
@@ -122,7 +122,7 @@ DocxEditorCollaborativeEditingAdapter.prototype.loadFromServer =
                 userName: adapter.currentUser,
                 // Write permission from WOPI CheckFileInfo,
                 // consumed by the page to set read-only mode.
-                canWrite: data.canWrite === true
+                canWrite: data.canWrite !== false
             };
         });
     };

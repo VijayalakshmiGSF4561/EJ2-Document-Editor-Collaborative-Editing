@@ -63,13 +63,10 @@ container.contentChange = (args) => {
 };
 
 (async () => {
-    if (!wopiSrc || !accessToken) {
-        console.error('WOPISrc or access_token is missing.');
-        return;
-    }
+    // The server imports "Giant Panda.docx" from its wwwroot; WOPI parameters are optional.
     const data = await adapter.loadFromServer(wopiSrc, accessToken, roomName);
-    // Fail closed unless the API explicitly grants write access.
-    const canWrite = data.canWrite === true;
+    // The sample server returns no permission info, so it is editable unless the API says otherwise.
+    const canWrite = data.canWrite !== false;
     container.restrictEditing = !canWrite;
     container.documentEditor.isReadOnly = !canWrite;
     if (data.userName) {
