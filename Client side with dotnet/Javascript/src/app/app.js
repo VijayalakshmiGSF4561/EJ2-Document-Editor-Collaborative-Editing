@@ -1,15 +1,29 @@
 import { hideSpinner, showSpinner } from '@syncfusion/ej2-popups';
 import { CollaborationClient } from "@syncfusion/ej2-collaborator";
-import { DocumentEditorAdapter } from "../Collaborator/DocumentEditorAdapter";
+import { DocxEditorCollaborativeEditingAdapter } from "../Collaborator/DocumentEditorAdapter";
 //Collaborative editing controller url
 
 var serviceUrl = 'http://localhost:5212/';
-var connectionId = "";
-var currentRoomName = '';
+
+// WOPI parameters and room name are read from the page URL.
+var urlParams = new URLSearchParams(window.location.search);
+var wopiSrc = urlParams.get('WOPISrc');
+var accessToken = urlParams.get('access_token');
+var currentUser = normalizeUserName(urlParams.get('userName') || urlParams.get('UserName') || 'User');
+var roomName = urlParams.get('roomName') || (wopiSrc ? decodeURIComponent(wopiSrc).split('?')[0].split('/').pop() : 'SampleRooms1');
+
+function normalizeUserName(userName) {
+    var name = userName || '';
+    if (name.indexOf('|') !== -1) { name = name.split('|').pop(); }
+    if (name.indexOf('\\') !== -1) { name = name.split('\\').pop(); }
+    if (name.indexOf('/') !== -1) { name = name.split('/').pop(); }
+    return name;
+}
+
 /**
  * Container component
  */
-var container = new ej.documenteditor.DocumentEditorContainer({ height: "590px", enableToolbar: true, showPropertiesPane: false, currentUser: 'Guest User' });
+var container = new ej.documenteditor.DocumentEditorContainer({ height: "590px", enableToolbar: true, showPropertiesPane: false, currentUser: currentUser });
 container.serviceUrl = serviceUrl + 'api/documenteditor/';
 ej.documenteditor.DocumentEditorContainer.Inject(ej.documenteditor.Toolbar);
 container.appendTo('#container');
@@ -19,26 +33,52 @@ ej.documenteditor.DocumentEditor.Inject(ej.documenteditor.CollaborativeEditingHa
 //Enable collaborative editing in DocumentEditor
 container.documentEditor.enableCollaborativeEditing = true;
 
-container.documentEditor.documentName = 'Getting Started';
-
-const adapter = new DocumentEditorAdapter(container, 'http://localhost:5212/');
+const adapter = new DocxEditorCollaborativeEditingAdapter(container, serviceUrl, currentUser);
 const client = new CollaborationClient(adapter, {
-    serviceUrl: 'http://localhost:5212/',
-    currentUser: 'Guest User',
+    serviceUrl: serviceUrl,
+    currentUser: currentUser,
     connectionType: "signalr",
-    onUserJoined: (user) => {
-        console.log("User Joined", user);
+    onUserJoined: (users) => {
+        (Array.isArray(users) ? users : [users]).forEach((user) => {
+            if (user) {
+                titleBar.addUser({
+                    connectionId: user.connectionId || user.ConnectionId,
+                    currentUser: normalizeUserName(user.currentUser || user.CurrentUser || 'User')
+                });
+            }
+        });
     },
-    onUserLeft: (user) => {
-        console.log("User Left", user);
+    onUserLeft: (users) => {
+        (Array.isArray(users) ? users : [users]).forEach((user) => {
+            var id = typeof user === 'string' ? user : (user && (user.connectionId || user.ConnectionId));
+            if (id) { titleBar.removeUser(id); }
+        });
     }
 });
 
+container.contentChange = (args) => {
+    if (args && args.operations && args.operations.length > 0) {
+        adapter.sendActionToServer(args.operations);
+    }
+};
+
 (async () => {
-    const roomName = await adapter.loadFromServer("Giant Panda.docx");
+    // The server imports "Giant Panda.docx" from its wwwroot; WOPI parameters are optional.
+    const data = await adapter.loadFromServer(wopiSrc, accessToken, roomName);
+    // The sample server returns no permission info, so it is editable unless the API says otherwise.
+    const canWrite = data.canWrite !== false;
+    container.restrictEditing = !canWrite;
+    container.documentEditor.isReadOnly = !canWrite;
+    if (data.userName) {
+        currentUser = normalizeUserName(data.userName);
+        container.currentUser = currentUser;
+        adapter.currentUser = currentUser;
+    }
     await client.joinRoomAsync(roomName);
+    // No catch-up here: ImportFile already replays every pending action into the SFDT.
+    titleBar.updateDocumentTitle();
     console.log("Loaded document from room:", roomName);
-})();
+})().catch((error) => console.error('Document loading failed:', error));
 
 // title bar
 var TitleBar = function () {

@@ -1,56 +1,208 @@
-export class DocumentEditorAdapter {
-    constructor(container, serviceUrl) {
-        this.container = container;
-        this.serviceUrl = serviceUrl;
-    }
+function DocxEditorCollaborativeEditingAdapter(container, serviceUrl, currentUser) {
+    this.container = container;
+    this.serviceUrl = serviceUrl.endsWith('/')
+        ? serviceUrl
+        : serviceUrl + '/';
+    this.currentUser = currentUser;
+    this.currentFileName = '';
+    this.currentRoomName = '';
+}
 
-    // The only ICollaborationProvider method — applied for every remote action. 
-    applyRemoteAction(action, data) {
-        this.container.documentEditor.collaborativeEditingHandlerModule?.applyRemoteAction(action, data.payload);
-    }
+DocxEditorCollaborativeEditingAdapter.prototype.loadFromServer =
+    function (wopiSrc, accessToken, roomName) {
+        var adapter = this;
 
-    // Fetch the document from the product's REST API and return the room name. 
-    async loadFromServer(fileName) {
-        const roomName = this.getRoomName(fileName);
-        const response = await fetch(
-            this.serviceUrl + 'api/CollaborativeEditing/ImportFile',
+        return fetch(
+            adapter.serviceUrl +
+            'api/CollaborativeEditing/ImportFile',
             {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({ fileName, roomName })
+                body: JSON.stringify({
+                    fileName: adapter.currentFileName || 'Giant Panda.docx',
+                    roomName: roomName,
+                    wopiSrc: wopiSrc,
+                    accessToken: accessToken
+                })
             }
+        ).then(function (response) {
+            if (!response.ok) {
+                throw new Error(
+                    'Collaborative import failed. HTTP status: ' +
+                    response.status
+                );
+            }
+
+            return response.text();
+        }).then(function (responseText) {
+            var data = JSON.parse(responseText);
+
+            if (typeof data === 'string') {
+                data = JSON.parse(data);
+            }
+
+            adapter.currentFileName =
+                data.fileName || adapter.currentFileName || 'Giant Panda.docx';
+
+            var fileNameElement =
+                document.getElementById(
+                    'documentFileName'
+                );
+
+            if (fileNameElement) {
+                fileNameElement.textContent =
+                    adapter.currentFileName;
+            }
+
+            adapter.currentRoomName = roomName || '';
+
+            if (data.userName) {
+                adapter.currentUser =
+                    data.userName;
+            }
+
+            adapter.container.currentUser =
+                adapter.currentUser;
+
+            adapter.container.documentEditor.documentName =
+                getFileNameWithoutExtension(
+                    adapter.currentFileName
+                );
+
+            var sfdt = data.sfdt;
+
+            if (!sfdt) {
+                throw new Error(
+                    'Collaborative import returned no SFDT payload.'
+                );
+            }
+
+            if (typeof sfdt === 'object') {
+                sfdt = JSON.stringify(sfdt);
+            }
+
+            var opened;
+            var openedPromise = new Promise(function (resolve) {
+                opened = resolve;
+            });
+
+            function continueLoad() {
+
+                var module =
+                    adapter.container
+                        .documentEditor
+                        .collaborativeEditingHandlerModule ||
+                    adapter.container
+                        .documentEditor
+                        .collaborativeEditingModule;
+
+                if (!module) {
+
+                    requestAnimationFrame(
+                        continueLoad
+                    );
+
+                    return;
+                }
+
+                module.updateRoomInfo(
+                    roomName,
+                    data.version,
+                    adapter.serviceUrl +
+                    'api/CollaborativeEditing/'
+                );
+
+                adapter.container.documentEditor.open(
+                    sfdt
+                );
+                opened();
+            }
+
+            continueLoad();
+            // Wait until the module exists and the document is open,
+            // so the caller's join and catch-up never run early.
+            return openedPromise.then(function () {
+            return {
+                fileName: adapter.currentFileName,
+                sfdt: sfdt,
+                version: data.version,
+                userName: adapter.currentUser,
+                // Write permission from WOPI CheckFileInfo,
+                // consumed by the page to set read-only mode.
+                canWrite: data.canWrite !== false
+            };
+            });
+        });
+    };
+
+DocxEditorCollaborativeEditingAdapter.prototype.sendActionToServer =
+    function (action) {
+
+        if (!action) {
+            return;
+        }
+
+        var module =
+            this.container.documentEditor.collaborativeEditingHandlerModule ||
+            this.container.documentEditor.collaborativeEditingModule;
+
+        if (!module) {
+            console.error(
+                "Collaborative editing module is not available."
+            );
+            return;
+        }
+
+        module.sendActionToServer(action);
+    };
+
+    // Fetch actions newer than the imported version.
+    // This catches changes made between ImportFile and joining the room.
+    DocxEditorCollaborativeEditingAdapter.prototype.catchUpOnJoin =
+        function () {
+
+            var module = this.container.documentEditor.collaborativeEditingHandlerModule;
+
+            if (module) {
+                module.checkAndRetriveChangesFromServer();
+            }
+        };
+
+DocxEditorCollaborativeEditingAdapter.prototype.applyRemoteAction =
+    function (action, data) {
+
+        if (!data) {
+            return;
+        }
+
+        var module =
+            this.container.documentEditor.collaborativeEditingHandlerModule ||
+            this.container.documentEditor.collaborativeEditingModule;
+
+        if (!module) {
+            console.error(
+                "Collaborative editing module is not available."
+            );
+            return;
+        }
+
+        module.applyRemoteAction(
+            action,
+            data.payload
         );
-        if (!response.ok) {
-            throw new Error('Failed to load document');
-        }
-        const responseText = await response.text();
-        await this.open(responseText, roomName);
-        return roomName;
+    };
+
+export { DocxEditorCollaborativeEditingAdapter };
+
+function getFileNameWithoutExtension(fileName) {
+    if (!fileName) {
+        return 'Document';
     }
 
-    // Seed the editor and bridge local edits to the editor's sender. 
-    async open(responseText, roomName) {
-        const data = JSON.parse(responseText);
-        this.container?.documentEditor.collaborativeEditingHandlerModule?.updateRoomInfo(roomName, data.version, this.serviceUrl + 'api/CollaborativeEditing/');
-        this.container.documentEditor.open(data.sfdt);
-        this.container.contentChange = (args) => {
-            console.log('[SENT]', new Date().toISOString());
-            this.container.documentEditor.collaborativeEditingHandlerModule?.sendActionToServer(args.operations);
-        }
-    }
-
-    getRoomName(fileName) {
-        const queryString = window.location.search;
-        const urlParams = new URLSearchParams(queryString);
-        let roomId = urlParams.get('id');
-
-        if (!roomId) {
-            roomId = Math.random().toString(32).slice(2);
-            window.history.replaceState({}, '', '?id=' + roomId);
-        }
-
-        return roomId;
-    }
+    return fileName.replace(
+        /\.[^/.]+$/,
+        ''
+    );
 }
