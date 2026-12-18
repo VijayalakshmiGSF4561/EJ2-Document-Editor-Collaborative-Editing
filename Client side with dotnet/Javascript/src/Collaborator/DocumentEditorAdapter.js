@@ -83,6 +83,11 @@ DocxEditorCollaborativeEditingAdapter.prototype.loadFromServer =
                 sfdt = JSON.stringify(sfdt);
             }
 
+            var opened;
+            var openedPromise = new Promise(function (resolve) {
+                opened = resolve;
+            });
+
             function continueLoad() {
 
                 var module =
